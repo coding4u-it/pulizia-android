@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -40,10 +41,13 @@ class MainActivity : AppCompatActivity() {
                 mutableStateOf(prefs.getString("selected_uri", null)?.let(Uri::parse))
             }
             var cleanupResult by remember { mutableStateOf("") }
+            var insight by remember { mutableStateOf(FolderInsight()) }
+            var insightError by remember { mutableStateOf("") }
             var appStorage by remember { mutableStateOf(0L) }
             var folderStorage by remember { mutableStateOf(0L) }
             var stats by remember { mutableStateOf(StatsStore(context).load()) }
             val engine = remember { CleanupEngine(context) }
+            val analyzer = remember { FolderAnalyzer(context) }
             val statsStore = remember { StatsStore(context) }
             val folderPicker = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocumentTree()
@@ -82,11 +86,11 @@ class MainActivity : AppCompatActivity() {
                                 "cleanup" to R.string.cleanup,
                                 "analysis" to R.string.analysis,
                                 "stats" to R.string.statistics,
-                                "settings" to R.string.settings,
-                                "help" to R.string.help
+                                "more" to R.string.more
                             ).forEach { (route, label) ->
                                 NavigationBarItem(
-                                    selected = false,
+                                    selected = nav.currentBackStackEntryAsState().value
+                                        ?.destination?.route == route,
                                     onClick = { nav.navigate(route) },
                                     icon = {},
                                     label = { Text(stringResource(label), maxLines = 1) }
@@ -129,8 +133,26 @@ class MainActivity : AppCompatActivity() {
                                         context.getString(R.string.folder_delete_error) +
                                             " ($failed)"
                                     }
+                            },
+                            onDeleteDuplicates = {
+                                selectedUri?.let {
+                                    val deleted = analyzer.deleteDuplicates(it)
+                                    cleanupResult = "Duplicati eliminati: $deleted"
+                                    insight = analyzer.analyze(it)
+                                } ?: run {
+                                    cleanupResult = context.getString(R.string.no_folder)
                                 }
-                            )
+                            },
+                            onDeleteEmptyFolders = {
+                                selectedUri?.let {
+                                    val deleted = analyzer.deleteEmptyFolders(it)
+                                    cleanupResult = "Cartelle vuote eliminate: $deleted"
+                                    insight = analyzer.analyze(it)
+                                } ?: run {
+                                    cleanupResult = context.getString(R.string.no_folder)
+                                }
+                            }
+                        )
                         }
                         composable("analysis") {
                             AnalysisScreen(
@@ -140,7 +162,17 @@ class MainActivity : AppCompatActivity() {
                                 onAnalyze = {
                                     appStorage = engine.appStorageSize()
                                     folderStorage = selectedUri?.let(engine::selectedFolderSize) ?: 0L
-                                }
+                                    selectedUri?.let {
+                                        try {
+                                            insight = analyzer.analyze(it)
+                                            insightError = ""
+                                        } catch (e: Exception) {
+                                            insightError = e.message ?: "Analysis failed"
+                                        }
+                                    }
+                                },
+                                insight = insight,
+                                insightError = insightError
                             )
                         }
                         composable("stats") { StatsScreen(stats) }
@@ -159,6 +191,12 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                         composable("help") { HelpScreen() }
+                        composable("more") {
+                            MoreScreen(
+                                onSettings = { nav.navigate("settings") },
+                                onHelp = { nav.navigate("help") }
+                            )
+                        }
                     }
                 }
             }
@@ -186,12 +224,21 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(stringResource(R.string.welcome), style = MaterialTheme.typography.headlineSmall)
-        Text(stringResource(R.string.welcome_desc))
-        ActionCard(R.string.cleanup, R.string.run_cleanup_desc) { onNavigate("cleanup") }
-        ActionCard(R.string.analysis, R.string.storage_analysis) { onNavigate("analysis") }
-        ActionCard(R.string.statistics, R.string.no_stats) { onNavigate("stats") }
-        ActionCard(R.string.help, R.string.help_text) { onNavigate("help") }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("🧹", style = MaterialTheme.typography.displaySmall)
+                Text(stringResource(R.string.welcome), style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.welcome_desc))
+            }
+        }
+        Text("Azioni rapide", style = MaterialTheme.typography.titleMedium)
+        ActionCard(R.string.cleanup, R.string.run_cleanup_desc, "🧹") { onNavigate("cleanup") }
+        ActionCard(R.string.analysis, R.string.storage_analysis, "📊") { onNavigate("analysis") }
+        ActionCard(R.string.statistics, R.string.no_stats, "📈") { onNavigate("stats") }
+        ActionCard(R.string.help, R.string.help_text, "❓") { onNavigate("help") }
     }
 }
 
@@ -200,7 +247,9 @@ fun CleanupScreen(
     selectedUri: Uri?,
     cleanupResult: String,
     onSelectFolder: () -> Unit,
-    onRun: () -> Unit
+    onRun: () -> Unit,
+    onDeleteDuplicates: () -> Unit,
+    onDeleteEmptyFolders: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -230,6 +279,12 @@ fun CleanupScreen(
         Button(onClick = onRun, Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.run_cleanup))
         }
+        OutlinedButton(onClick = onDeleteDuplicates, Modifier.fillMaxWidth()) {
+            Text("Elimina duplicati (mantiene il primo)")
+        }
+        OutlinedButton(onClick = onDeleteEmptyFolders, Modifier.fillMaxWidth()) {
+            Text("Elimina cartelle vuote")
+        }
         if (cleanupResult.isNotBlank()) Text(cleanupResult)
     }
 }
@@ -239,14 +294,40 @@ fun AnalysisScreen(
     appStorage: Long,
     folderStorage: Long,
     selectedUri: Uri?,
-    onAnalyze: () -> Unit
+    onAnalyze: () -> Unit,
+    insight: FolderInsight,
+    insightError: String
 ) {
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.storage_analysis), style = MaterialTheme.typography.headlineSmall)
-        Text(stringResource(R.string.app_storage) + ": " + humanSize(appStorage))
-        Text(stringResource(R.string.selected_folder) + ": " + humanSize(folderStorage))
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.app_storage), style = MaterialTheme.typography.titleMedium)
+                Text(humanSize(appStorage), style = MaterialTheme.typography.headlineSmall)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.selected_folder), style = MaterialTheme.typography.titleMedium)
+                Text(humanSize(folderStorage), style = MaterialTheme.typography.headlineSmall)
+            }
+        }
         Text(if (selectedUri != null) stringResource(R.string.folder_selected) else stringResource(R.string.no_folder))
         Button(onClick = onAnalyze) { Text(stringResource(R.string.analyze)) }
+        if (insightError.isNotBlank()) Text(insightError)
+        if (insight.fileCount > 0) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Dettaglio cartella", style = MaterialTheme.typography.titleMedium)
+                    Text("File: ${insight.fileCount}")
+                    Text("Cartelle: ${insight.folderCount}")
+                    Text("File grandi >= 10 MB: ${insight.largeFiles.size}")
+                    Text("Duplicati: ${insight.duplicates.size}")
+                    Text("File vecchi > 30 giorni: ${insight.oldFiles.size}")
+                    Text("Cartelle vuote: ${insight.emptyFolders.size}")
+                }
+            }
+        }
     }
 }
 
@@ -300,9 +381,22 @@ fun HelpScreen() {
 }
 
 @Composable
-fun ActionCard(title: Int, description: Int, onClick: () -> Unit) {
+fun MoreScreen(onSettings: () -> Unit, onHelp: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Altro", style = MaterialTheme.typography.headlineSmall)
+        ActionCard(R.string.settings, R.string.theme) { onSettings() }
+        ActionCard(R.string.help, R.string.help_title) { onHelp() }
+    }
+}
+
+@Composable
+fun ActionCard(title: Int, description: Int, emoji: String = "", onClick: () -> Unit) {
     Card(onClick = onClick, Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (emoji.isNotBlank()) Text(emoji, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(description))
         }

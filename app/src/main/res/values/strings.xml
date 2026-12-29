@@ -7,6 +7,7 @@
     <string name="statistics">Statistiche</string>
     <string name="settings">Impostazioni</string>
     <string name="help">Guida</string>
+    <string name="more">Altro</string>
     <string name="welcome">Benvenuto in Pulizia Android</string>
     <string name="welcome_desc">Pulizia sicura del tuo dispositivo usando solo le aree consentite da Android.</string>
     <string name="clean_app_cache">Pulisci cache applicazione</string>

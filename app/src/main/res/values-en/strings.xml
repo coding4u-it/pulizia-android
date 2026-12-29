@@ -7,6 +7,7 @@
     <string name="statistics">Statistics</string>
     <string name="settings">Settings</string>
     <string name="help">Help</string>
+    <string name="more">More</string>
     <string name="welcome">Welcome to Android Cleanup</string>
     <string name="welcome_desc">Safe device cleanup using only areas allowed by Android.</string>
     <string name="clean_app_cache">Clean app cache</string>
