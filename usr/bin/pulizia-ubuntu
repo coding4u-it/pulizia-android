@@ -1,3 +1,0 @@
-#!/bin/bash
-# Wrapper per avviare l'applicazione con sudo già autenticato
-exec /opt/pulizia-ubuntu/venv/bin/python /usr/share/pulizia-ubuntu/pulizia_gui.py "$@"
