@@ -48,4 +48,25 @@
     <string name="cancel">Annulla</string>
     <string name="folder_permission">La cartella viene selezionata tramite il selettore Android. La permission è limitata alla cartella scelta.</string>
     <string name="delete_warning">La cancellazione è irreversibile. Android non garantisce cancellazione sicura su flash storage.</string>
+    <string name="delete_old_files">Elimina file vecchi (>30 giorni)</string>
+    <string name="delete_large_files">Elimina file grandi (≥10 MB)</string>
+    <string name="confirm_delete">Conferma cancellazione</string>
+    <string name="delete_old_confirm">Elimina tutti i file della cartella selezionata più vecchi di 30 giorni? L’operazione è irreversibile.</string>
+    <string name="delete_large_confirm">Elimina tutti i file della cartella selezionata grandi almeno 10 MB? L’operazione è irreversibile.</string>
+    <string name="delete">Elimina</string>
+    <string name="deleted_count">Elementi eliminati: %1$d</string>
+    <string name="share_report">Condividi report</string>
+    <string name="copy_report">Copia report</string>
+    <string name="report">Report Pulizia Android</string>
+    <string name="report_copied">Report copiato negli appunti</string>
+    <string name="report_app_storage">Storage app: %1$s</string>
+    <string name="report_selected_folder">Cartella selezionata: %1$s</string>
+    <string name="report_files">File: %1$d</string>
+    <string name="report_folders">Cartelle: %1$d</string>
+    <string name="report_large">File grandi ≥10 MB: %1$d</string>
+    <string name="report_duplicates">Duplicati: %1$d</string>
+    <string name="report_old">File vecchi >30 giorni: %1$d</string>
+    <string name="report_empty">Cartelle vuote: %1$d</string>
+    <string name="developer">Sviluppatore</string>
+    <string name="github_address">coding4u-it/pulizia-android</string>
 </resources>

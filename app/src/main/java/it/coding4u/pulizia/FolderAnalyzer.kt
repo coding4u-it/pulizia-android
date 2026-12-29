@@ -72,6 +72,27 @@ class FolderAnalyzer(private val context: Context) {
         return deleted
     }
 
+    fun deleteOldFiles(uri: Uri): Int {
+        val root = DocumentFile.fromTreeUri(context, uri) ?: return 0
+        val files = mutableListOf<DocumentFile>()
+        val folders = mutableListOf<DocumentFile>()
+        walk(root, files, folders)
+        val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        return files.count {
+            it.lastModified() > 0 && it.lastModified() < cutoff && it.delete()
+        }
+    }
+
+    fun deleteLargeFiles(uri: Uri): Int {
+        val root = DocumentFile.fromTreeUri(context, uri) ?: return 0
+        val files = mutableListOf<DocumentFile>()
+        val folders = mutableListOf<DocumentFile>()
+        walk(root, files, folders)
+        return files.count {
+            it.length() >= 10L * 1024 * 1024 && it.delete()
+        }
+    }
+
     private fun walk(
         current: DocumentFile,
         files: MutableList<DocumentFile>,

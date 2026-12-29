@@ -2,6 +2,10 @@ package it.coding4u.pulizia
 
 import android.net.Uri
 import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,6 +45,7 @@ class MainActivity : AppCompatActivity() {
                 mutableStateOf(prefs.getString("selected_uri", null)?.let(Uri::parse))
             }
             var cleanupResult by remember { mutableStateOf("") }
+            var pendingDelete by remember { mutableStateOf<String?>(null) }
             var insight by remember { mutableStateOf(FolderInsight()) }
             var insightError by remember { mutableStateOf("") }
             var appStorage by remember { mutableStateOf(0L) }
@@ -151,6 +156,12 @@ class MainActivity : AppCompatActivity() {
                                 } ?: run {
                                     cleanupResult = context.getString(R.string.no_folder)
                                 }
+                            },
+                            onDeleteOldFiles = {
+                                pendingDelete = "old"
+                            },
+                            onDeleteLargeFiles = {
+                                pendingDelete = "large"
                             }
                         )
                         }
@@ -172,7 +183,29 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 },
                                 insight = insight,
-                                insightError = insightError
+                                insightError = insightError,
+                                onShareReport = {
+                                    val report = reportText(context, insight, appStorage, folderStorage)
+                                    val share = Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, report)
+                                        },
+                                        context.getString(R.string.share_report)
+                                    )
+                                    context.startActivity(share)
+                                },
+                                onCopyReport = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                        as ClipboardManager
+                                    clipboard.setPrimaryClip(
+                                        ClipData.newPlainText(
+                                            context.getString(R.string.report),
+                                            reportText(context, insight, appStorage, folderStorage)
+                                        )
+                                    )
+                                    cleanupResult = context.getString(R.string.report_copied)
+                                }
                             )
                         }
                         composable("stats") { StatsScreen(stats) }
@@ -194,9 +227,50 @@ class MainActivity : AppCompatActivity() {
                         composable("more") {
                             MoreScreen(
                                 onSettings = { nav.navigate("settings") },
-                                onHelp = { nav.navigate("help") }
+                                onHelp = { nav.navigate("help") },
+                                onGitHub = {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://github.com/coding4u-it/pulizia-android")
+                                        )
+                                    )
+                                }
                             )
                         }
+                    }
+                    pendingDelete?.let { type ->
+                        AlertDialog(
+                            onDismissRequest = { pendingDelete = null },
+                            title = { Text(context.getString(R.string.confirm_delete)) },
+                            text = {
+                                Text(
+                                    if (type == "old") context.getString(R.string.delete_old_confirm)
+                                    else context.getString(R.string.delete_large_confirm)
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    selectedUri?.let {
+                                        val deleted = if (type == "old") {
+                                            analyzer.deleteOldFiles(it)
+                                        } else {
+                                            analyzer.deleteLargeFiles(it)
+                                        }
+                                        cleanupResult = context.getString(R.string.deleted_count, deleted)
+                                        insight = analyzer.analyze(it)
+                                    } ?: run {
+                                        cleanupResult = context.getString(R.string.no_folder)
+                                    }
+                                    pendingDelete = null
+                                }) { Text(context.getString(R.string.delete)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { pendingDelete = null }) {
+                                    Text(context.getString(R.string.cancel))
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -249,7 +323,9 @@ fun CleanupScreen(
     onSelectFolder: () -> Unit,
     onRun: () -> Unit,
     onDeleteDuplicates: () -> Unit,
-    onDeleteEmptyFolders: () -> Unit
+    onDeleteEmptyFolders: () -> Unit,
+    onDeleteOldFiles: () -> Unit,
+    onDeleteLargeFiles: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -285,6 +361,12 @@ fun CleanupScreen(
         OutlinedButton(onClick = onDeleteEmptyFolders, Modifier.fillMaxWidth()) {
             Text("Elimina cartelle vuote")
         }
+        OutlinedButton(onClick = onDeleteOldFiles, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.delete_old_files))
+        }
+        OutlinedButton(onClick = onDeleteLargeFiles, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.delete_large_files))
+        }
         if (cleanupResult.isNotBlank()) Text(cleanupResult)
     }
 }
@@ -296,7 +378,9 @@ fun AnalysisScreen(
     selectedUri: Uri?,
     onAnalyze: () -> Unit,
     insight: FolderInsight,
-    insightError: String
+    insightError: String,
+    onShareReport: () -> Unit,
+    onCopyReport: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.storage_analysis), style = MaterialTheme.typography.headlineSmall)
@@ -325,6 +409,16 @@ fun AnalysisScreen(
                     Text("Duplicati: ${insight.duplicates.size}")
                     Text("File vecchi > 30 giorni: ${insight.oldFiles.size}")
                     Text("Cartelle vuote: ${insight.emptyFolders.size}")
+                }
+            }
+            if (insight.fileCount > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onShareReport, Modifier.weight(1f)) {
+                        Text(stringResource(R.string.share_report))
+                    }
+                    OutlinedButton(onClick = onCopyReport, Modifier.weight(1f)) {
+                        Text(stringResource(R.string.copy_report))
+                    }
                 }
             }
         }
@@ -381,7 +475,11 @@ fun HelpScreen() {
 }
 
 @Composable
-fun MoreScreen(onSettings: () -> Unit, onHelp: () -> Unit) {
+fun MoreScreen(
+    onSettings: () -> Unit,
+    onHelp: () -> Unit,
+    onGitHub: () -> Unit
+) {
     Column(
         Modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -389,6 +487,8 @@ fun MoreScreen(onSettings: () -> Unit, onHelp: () -> Unit) {
         Text("Altro", style = MaterialTheme.typography.headlineSmall)
         ActionCard(R.string.settings, R.string.theme) { onSettings() }
         ActionCard(R.string.help, R.string.help_title) { onHelp() }
+        Text(stringResource(R.string.developer), style = MaterialTheme.typography.titleMedium)
+        ActionCard(R.string.developer, R.string.github_address, "⌘") { onGitHub() }
     }
 }
 
@@ -412,5 +512,22 @@ fun humanSize(bytes: Long): String {
         value /= 1024
         index++
     }
+
     return "%.1f %s".format(Locale.getDefault(), value, units[index])
 }
+
+fun reportText(
+    context: Context,
+    insight: FolderInsight,
+    appStorage: Long,
+    folderStorage: Long
+): String =
+    context.getString(R.string.report) + "\n" +
+        context.getString(R.string.report_app_storage, humanSize(appStorage)) + "\n" +
+        context.getString(R.string.report_selected_folder, humanSize(folderStorage)) + "\n" +
+        context.getString(R.string.report_files, insight.fileCount) + "\n" +
+        context.getString(R.string.report_folders, insight.folderCount) + "\n" +
+        context.getString(R.string.report_large, insight.largeFiles.size) + "\n" +
+        context.getString(R.string.report_duplicates, insight.duplicates.size) + "\n" +
+        context.getString(R.string.report_old, insight.oldFiles.size) + "\n" +
+        context.getString(R.string.report_empty, insight.emptyFolders.size)

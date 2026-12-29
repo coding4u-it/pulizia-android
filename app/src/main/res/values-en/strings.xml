@@ -48,4 +48,25 @@
     <string name="cancel">Cancel</string>
     <string name="folder_permission">The folder is selected through the Android picker. Permission is limited to the selected folder.</string>
     <string name="delete_warning">Deletion is irreversible. Android does not guarantee secure deletion on flash storage.</string>
+    <string name="delete_old_files">Delete old files (>30 days)</string>
+    <string name="delete_large_files">Delete large files (≥10 MB)</string>
+    <string name="confirm_delete">Confirm deletion</string>
+    <string name="delete_old_confirm">Delete every file in the selected folder older than 30 days? This operation is irreversible.</string>
+    <string name="delete_large_confirm">Delete every file in the selected folder at least 10 MB? This operation is irreversible.</string>
+    <string name="delete">Delete</string>
+    <string name="deleted_count">Deleted items: %1$d</string>
+    <string name="share_report">Share report</string>
+    <string name="copy_report">Copy report</string>
+    <string name="report">Android Cleanup report</string>
+    <string name="report_copied">Report copied to clipboard</string>
+    <string name="report_app_storage">App storage: %1$s</string>
+    <string name="report_selected_folder">Selected folder: %1$s</string>
+    <string name="report_files">Files: %1$d</string>
+    <string name="report_folders">Folders: %1$d</string>
+    <string name="report_large">Large files ≥10 MB: %1$d</string>
+    <string name="report_duplicates">Duplicates: %1$d</string>
+    <string name="report_old">Old files >30 days: %1$d</string>
+    <string name="report_empty">Empty folders: %1$d</string>
+    <string name="developer">Developer</string>
+    <string name="github_address">coding4u-it/pulizia-android</string>
 </resources>
