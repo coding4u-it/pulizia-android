@@ -69,4 +69,18 @@
     <string name="report_empty">Cartelle vuote: %1$d</string>
     <string name="developer">Sviluppatore</string>
     <string name="github_address">coding4u-it/pulizia-android</string>
+    <string name="quarantine_old">Quarantena file vecchi</string>
+    <string name="quarantine_large">Quarantena file grandi</string>
+    <string name="restore_latest">Ripristina ultimo elemento</string>
+    <string name="empty_quarantine">Svuota quarantena</string>
+    <string name="quarantined_count">Elementi in quarantena: %1$d</string>
+    <string name="restore_ok">Ultimo elemento ripristinato</string>
+    <string name="restore_error">Nessun elemento da ripristinare</string>
+    <string name="cleanup_profile">Profilo pulizia</string>
+    <string name="profile_light">Leggero</string>
+    <string name="profile_medium">Medio</string>
+    <string name="profile_aggressive">Aggressivo</string>
+    <string name="profile_light_desc">Leggero: file >90 giorni, file ≥50 MB</string>
+    <string name="profile_medium_desc">Medio: file >30 giorni, file ≥10 MB</string>
+    <string name="profile_aggressive_desc">Aggressivo: file >7 giorni, file ≥1 MB</string>
 </resources>

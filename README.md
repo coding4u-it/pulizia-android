@@ -1,5 +1,7 @@
 # Pulizia Android
 
+**Versione 2.0**
+
 Porting nativo Android/Kotlin dell'applicazione Ubuntu **Pulizia**.
 
 ## Tecnologie
@@ -17,6 +19,9 @@ Porting nativo Android/Kotlin dell'applicazione Ubuntu **Pulizia**.
 - Pulizia del contenuto di una cartella scelta tramite il selettore Android
 - Analisi dimensione storage app e cartella selezionata
 - Statistiche locali delle pulizie
+- Cestino/quarantena con ripristino ultimo elemento
+- Cartelle multiple persistenti
+- Profili pulizia Leggero/Medio/Aggressivo
 - Lingua italiano/inglese
 - Tema chiaro/scuro
 

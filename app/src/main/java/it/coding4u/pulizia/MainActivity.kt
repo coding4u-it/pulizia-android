@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import org.json.JSONArray
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,6 +41,18 @@ class MainActivity : AppCompatActivity() {
             val prefs = remember {
                 context.getSharedPreferences("pulizia_settings", android.content.Context.MODE_PRIVATE)
             }
+            val savedUris = remember {
+                mutableStateListOf<Uri>().apply {
+                    val raw = prefs.getString("saved_uris", "[]") ?: "[]"
+                    val array = JSONArray(raw)
+                    for (i in 0 until array.length()) {
+                        add(Uri.parse(array.getString(i)))
+                    }
+                }
+            }
+            var profile by remember {
+                mutableStateOf(prefs.getString("profile", "medium") ?: "medium")
+            }
             var darkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
             var selectedUri by remember {
                 mutableStateOf(prefs.getString("selected_uri", null)?.let(Uri::parse))
@@ -66,6 +79,13 @@ class MainActivity : AppCompatActivity() {
                         )
                         selectedUri = it
                         prefs.edit().putString("selected_uri", it.toString()).apply()
+                        if (it.toString() !in savedUris.map(Uri::toString)) {
+                            savedUris.add(it)
+                            prefs.edit().putString(
+                                "saved_uris",
+                                JSONArray(savedUris.map(Uri::toString)).toString()
+                            ).apply()
+                        }
                     } catch (e: SecurityException) {
                         cleanupResult = context.getString(R.string.cleanup_error) +
                             ": " + (e.message ?: "Permission unavailable")
@@ -119,18 +139,26 @@ class MainActivity : AppCompatActivity() {
                                 onSelectFolder = { folderPicker.launch(null) },
                                 onRun = {
                                     val cacheFreed = engine.cleanAppCache()
-                                    val folder = selectedUri?.let { engine.cleanSelectedFolder(it) }
-                                    val freed = cacheFreed + (folder?.freedBytes ?: 0L)
-                                    val failed = folder?.failedItems ?: 0
+                                    val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    var folderFreed = 0L
+                                    var failed = 0
+                                    var folderError: String? = null
+                                    uris.forEach {
+                                        val folder = engine.cleanSelectedFolder(it)
+                                        folderFreed += folder.freedBytes
+                                        failed += folder.failedItems
+                                        if (folder.error != null) folderError = folder.error
+                                    }
+                                    val freed = cacheFreed + folderFreed
                                     val timestamp = SimpleDateFormat(
                                         "yyyy-MM-dd HH:mm",
                                         Locale.getDefault()
                                     ).format(Date())
                                     statsStore.record(freed, timestamp)
                                     stats = statsStore.load()
-                                    cleanupResult = if (folder?.error != null) {
+                                    cleanupResult = if (folderError != null) {
                                         context.getString(R.string.cleanup_error) +
-                                            ": " + folder.error
+                                            ": " + folderError
                                     } else if (failed == 0) {
                                         context.getString(R.string.cleanup_complete) +
                                             ": " + humanSize(freed)
@@ -140,20 +168,22 @@ class MainActivity : AppCompatActivity() {
                                     }
                             },
                             onDeleteDuplicates = {
-                                selectedUri?.let {
-                                    val deleted = analyzer.deleteDuplicates(it)
+                                val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                if (uris.isNotEmpty()) {
+                                    val deleted = uris.sumOf(analyzer::deleteDuplicates)
                                     cleanupResult = "Duplicati eliminati: $deleted"
-                                    insight = analyzer.analyze(it)
-                                } ?: run {
+                                    insight = analyzer.analyzeAll(uris)
+                                } else {
                                     cleanupResult = context.getString(R.string.no_folder)
                                 }
                             },
                             onDeleteEmptyFolders = {
-                                selectedUri?.let {
-                                    val deleted = analyzer.deleteEmptyFolders(it)
+                                val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                if (uris.isNotEmpty()) {
+                                    val deleted = uris.sumOf(analyzer::deleteEmptyFolders)
                                     cleanupResult = "Cartelle vuote eliminate: $deleted"
-                                    insight = analyzer.analyze(it)
-                                } ?: run {
+                                    insight = analyzer.analyzeAll(uris)
+                                } else {
                                     cleanupResult = context.getString(R.string.no_folder)
                                 }
                             },
@@ -162,6 +192,38 @@ class MainActivity : AppCompatActivity() {
                             },
                             onDeleteLargeFiles = {
                                 pendingDelete = "large"
+                            },
+                            onQuarantineOld = {
+                                val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                var moved = 0
+                                uris.forEach {
+                                    moved += analyzer.quarantineOldFiles(it, profileDays(profile))
+                                }
+                                cleanupResult = context.getString(R.string.quarantined_count, moved)
+                            },
+                            onQuarantineLarge = {
+                                val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                var moved = 0
+                                uris.forEach {
+                                    moved += analyzer.quarantineLargeFiles(it, profileMegabytes(profile))
+                                }
+                                cleanupResult = context.getString(R.string.quarantined_count, moved)
+                            },
+                            onRestoreLatest = {
+                                val uri = selectedUri
+                                cleanupResult = if (uri != null && analyzer.restoreLatestQuarantine(uri)) {
+                                    context.getString(R.string.restore_ok)
+                                } else {
+                                    context.getString(R.string.restore_error)
+                                }
+                            },
+                            onEmptyQuarantine = {
+                                val uri = selectedUri
+                                cleanupResult = if (uri != null) {
+                                    context.getString(R.string.deleted_count, analyzer.emptyQuarantine(uri))
+                                } else {
+                                    context.getString(R.string.no_folder)
+                                }
                             }
                         )
                         }
@@ -172,10 +234,11 @@ class MainActivity : AppCompatActivity() {
                                 selectedUri = selectedUri,
                                 onAnalyze = {
                                     appStorage = engine.appStorageSize()
-                                    folderStorage = selectedUri?.let(engine::selectedFolderSize) ?: 0L
-                                    selectedUri?.let {
+                                    val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    folderStorage = uris.sumOf(engine::selectedFolderSize)
+                                    if (uris.isNotEmpty()) {
                                         try {
-                                            insight = analyzer.analyze(it)
+                                            insight = analyzer.analyzeAll(uris)
                                             insightError = ""
                                         } catch (e: Exception) {
                                             insightError = e.message ?: "Analysis failed"
@@ -212,6 +275,11 @@ class MainActivity : AppCompatActivity() {
                         composable("settings") {
                             SettingsScreen(
                                 darkTheme = darkTheme,
+                                profile = profile,
+                                onProfileChange = {
+                                    profile = it
+                                    prefs.edit().putString("profile", it).apply()
+                                },
                                 onThemeChange = {
                                     darkTheme = it
                                     prefs.edit().putBoolean("dark_theme", it).apply()
@@ -251,15 +319,20 @@ class MainActivity : AppCompatActivity() {
                             },
                             confirmButton = {
                                 TextButton(onClick = {
-                                    selectedUri?.let {
+                                    val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    if (uris.isNotEmpty()) {
                                         val deleted = if (type == "old") {
-                                            analyzer.deleteOldFiles(it)
+                                            uris.sumOf {
+                                                analyzer.deleteOldFiles(it, profileDays(profile))
+                                            }
                                         } else {
-                                            analyzer.deleteLargeFiles(it)
+                                            uris.sumOf {
+                                                analyzer.deleteLargeFiles(it, profileMegabytes(profile))
+                                            }
                                         }
                                         cleanupResult = context.getString(R.string.deleted_count, deleted)
-                                        insight = analyzer.analyze(it)
-                                    } ?: run {
+                                        insight = analyzer.analyzeAll(uris)
+                                    } else {
                                         cleanupResult = context.getString(R.string.no_folder)
                                     }
                                     pendingDelete = null
@@ -325,7 +398,11 @@ fun CleanupScreen(
     onDeleteDuplicates: () -> Unit,
     onDeleteEmptyFolders: () -> Unit,
     onDeleteOldFiles: () -> Unit,
-    onDeleteLargeFiles: () -> Unit
+    onDeleteLargeFiles: () -> Unit,
+    onQuarantineOld: () -> Unit,
+    onQuarantineLarge: () -> Unit,
+    onRestoreLatest: () -> Unit,
+    onEmptyQuarantine: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -366,6 +443,18 @@ fun CleanupScreen(
         }
         OutlinedButton(onClick = onDeleteLargeFiles, Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.delete_large_files))
+        }
+        OutlinedButton(onClick = onQuarantineOld, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.quarantine_old))
+        }
+        OutlinedButton(onClick = onQuarantineLarge, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.quarantine_large))
+        }
+        OutlinedButton(onClick = onRestoreLatest, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.restore_latest))
+        }
+        OutlinedButton(onClick = onEmptyQuarantine, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.empty_quarantine))
         }
         if (cleanupResult.isNotBlank()) Text(cleanupResult)
     }
@@ -442,9 +531,12 @@ fun StatsScreen(stats: CleanupStats) {
 @Composable
 fun SettingsScreen(
     darkTheme: Boolean,
+    profile: String,
+    onProfileChange: (String) -> Unit,
     onThemeChange: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit
 ) {
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineSmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -456,6 +548,24 @@ fun SettingsScreen(
             Button(onClick = { onLanguageChange("it") }) { Text(stringResource(R.string.italian)) }
             Button(onClick = { onLanguageChange("en") }) { Text(stringResource(R.string.english)) }
         }
+        Text(stringResource(R.string.cleanup_profile), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("light", "medium", "aggressive").forEach {
+                OutlinedButton(onClick = { onProfileChange(it) }) {
+                    Text(
+                        if (it == "light") stringResource(R.string.profile_light)
+                        else if (it == "medium") stringResource(R.string.profile_medium)
+                        else stringResource(R.string.profile_aggressive)
+                    )
+                }
+            }
+        }
+        Text(
+            if (profile == "light") context.getString(R.string.profile_light_desc)
+            else if (profile == "aggressive") context.getString(R.string.profile_aggressive_desc)
+            else context.getString(R.string.profile_medium_desc),
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 
@@ -531,3 +641,18 @@ fun reportText(
         context.getString(R.string.report_duplicates, insight.duplicates.size) + "\n" +
         context.getString(R.string.report_old, insight.oldFiles.size) + "\n" +
         context.getString(R.string.report_empty, insight.emptyFolders.size)
+
+fun profileDays(profile: String): Int =
+    when (profile) {
+        "light" -> 90
+        "aggressive" -> 7
+        else -> 30
+    }
+
+fun profileMegabytes(profile: String): Int =
+    when (profile) {
+        "light" -> 50
+        "aggressive" -> 1
+        else -> 10
+    }
+

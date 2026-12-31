@@ -69,4 +69,18 @@
     <string name="report_empty">Empty folders: %1$d</string>
     <string name="developer">Developer</string>
     <string name="github_address">coding4u-it/pulizia-android</string>
+    <string name="quarantine_old">Quarantine old files</string>
+    <string name="quarantine_large">Quarantine large files</string>
+    <string name="restore_latest">Restore latest item</string>
+    <string name="empty_quarantine">Empty quarantine</string>
+    <string name="quarantined_count">Quarantined items: %1$d</string>
+    <string name="restore_ok">Latest item restored</string>
+    <string name="restore_error">No item to restore</string>
+    <string name="cleanup_profile">Cleanup profile</string>
+    <string name="profile_light">Light</string>
+    <string name="profile_medium">Medium</string>
+    <string name="profile_aggressive">Aggressive</string>
+    <string name="profile_light_desc">Light: files >90 days, files ≥50 MB</string>
+    <string name="profile_medium_desc">Medium: files >30 days, files ≥10 MB</string>
+    <string name="profile_aggressive_desc">Aggressive: files >7 days, files ≥1 MB</string>
 </resources>
