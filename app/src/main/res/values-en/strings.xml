@@ -83,4 +83,19 @@
     <string name="profile_light_desc">Light: files >90 days, files ≥50 MB</string>
     <string name="profile_medium_desc">Medium: files >30 days, files ≥10 MB</string>
     <string name="profile_aggressive_desc">Aggressive: files >7 days, files ≥1 MB</string>
+    <string name="folders">Saved folders</string>
+    <string name="folders_desc">Manage SAF folders used for analysis and cleanup.</string>
+    <string name="add_folder">Add folder</string>
+    <string name="remove">Remove</string>
+    <string name="quarantine">Quarantine</string>
+    <string name="quarantine_desc">List, restore and delete quarantine items.</string>
+    <string name="refresh">Refresh</string>
+    <string name="apply_retention">Apply retention</string>
+    <string name="quarantine_empty">No quarantine items.</string>
+    <string name="restore">Restore</string>
+    <string name="retention">Quarantine retention</string>
+    <string name="retention_manual">Manual</string>
+    <string name="retention_current">Current retention: %1$d days (-1 manual)</string>
+    <string name="quarantine_duplicates_first">Quarantine duplicates (keep first)</string>
+    <string name="quarantine_duplicates_newest">Quarantine duplicates (keep newest)</string>
 </resources>

@@ -1,6 +1,6 @@
 # Pulizia Android
 
-**Versione 2.0**
+**Versione 2.1**
 
 Porting nativo Android/Kotlin dell'applicazione Ubuntu **Pulizia**.
 
@@ -22,6 +22,11 @@ Porting nativo Android/Kotlin dell'applicazione Ubuntu **Pulizia**.
 - Cestino/quarantena con ripristino ultimo elemento
 - Cartelle multiple persistenti
 - Profili pulizia Leggero/Medio/Aggressivo
+- Gestione cartelle salvate con attivazione/disattivazione
+- Elenco quarantena con ripristino elemento specifico
+- Ripristino nella sottocartella originale
+- Retention quarantena 7/30/90 giorni o manuale
+- Quarantena duplicati mantenendo primo o più recente
 - Lingua italiano/inglese
 - Tema chiaro/scuro
 

@@ -3,6 +3,7 @@ package it.coding4u.pulizia
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import org.json.JSONObject
 import java.security.MessageDigest
 
 data class FolderInsight(
@@ -13,6 +14,15 @@ data class FolderInsight(
     val duplicates: List<DocumentFile> = emptyList(),
     val oldFiles: List<DocumentFile> = emptyList(),
     val emptyFolders: List<DocumentFile> = emptyList()
+)
+
+data class QuarantineItem(
+    val uri: Uri,
+    val name: String,
+    val originalName: String,
+    val originalRelativePath: String,
+    val size: Long,
+    val quarantinedAt: Long
 )
 
 class FolderAnalyzer(private val context: Context) {
@@ -185,6 +195,32 @@ class FolderAnalyzer(private val context: Context) {
         return moved
     }
 
+    fun quarantineDuplicates(uri: Uri, keepNewest: Boolean): Int {
+        val root = DocumentFile.fromTreeUri(context, uri) ?: return 0
+        val files = mutableListOf<DocumentFile>()
+        val folders = mutableListOf<DocumentFile>()
+        walk(root, files, folders)
+        val groups = mutableMapOf<String, MutableList<DocumentFile>>()
+        files.forEach { file ->
+            val hash = hash(file) ?: return@forEach
+            groups.getOrPut(hash) { mutableListOf() }.add(file)
+        }
+        var moved = 0
+        groups.values.forEach { group ->
+            if (group.size > 1) {
+                val keep = if (keepNewest) {
+                    group.maxByOrNull { it.lastModified() } ?: group.first()
+                } else {
+                    group.first()
+                }
+                group.filter { it.uri != keep.uri }.forEach {
+                    if (quarantineFile(root, it)) moved++
+                }
+            }
+        }
+        return moved
+    }
+
     fun restoreLatestQuarantine(uri: Uri): Boolean {
         val root = DocumentFile.fromTreeUri(context, uri) ?: return false
         val quarantine = root.findFile(".pulizia-quarantine") ?: return false
@@ -198,6 +234,51 @@ class FolderAnalyzer(private val context: Context) {
         return copy(latest, target) && latest.delete()
     }
 
+    fun quarantineItems(uri: Uri): List<QuarantineItem> {
+        val root = DocumentFile.fromTreeUri(context, uri) ?: return emptyList()
+        val quarantine = root.findFile(".pulizia-quarantine") ?: return emptyList()
+        return quarantine.listFiles().filter { it.isFile }.mapNotNull { file ->
+            val metadata = metadataFile(root, file.name ?: return@mapNotNull null)
+            val json = metadata?.let(::readJson)
+            QuarantineItem(
+                uri = file.uri,
+                name = file.name ?: "",
+                originalName = json?.optString("originalName") ?: file.name ?: "",
+                originalRelativePath = json?.optString("originalRelativePath") ?: "",
+                size = file.length().coerceAtLeast(0L),
+                quarantinedAt = json?.optLong("quarantinedAt") ?: file.lastModified()
+            )
+        }.sortedByDescending { it.quarantinedAt }
+    }
+
+    fun restoreQuarantineItem(uri: Uri, item: QuarantineItem): Boolean {
+        val root = DocumentFile.fromTreeUri(context, uri) ?: return false
+        val source = DocumentFile.fromSingleUri(context, item.uri) ?: return false
+        val relative = item.originalRelativePath.trim('/').split('/').filter(String::isNotBlank)
+        var parent = root
+        relative.dropLast(1).forEach { segment ->
+            parent = parent.findFile(segment) ?: parent.createDirectory(segment) ?: return false
+        }
+        val targetName = relative.lastOrNull() ?: item.originalName
+        val target = parent.findFile(targetName)
+            ?: parent.createFile(source.type ?: "application/octet-stream", targetName)
+            ?: return false
+        val ok = copy(source, target)
+        if (ok) {
+            source.delete()
+            metadataFile(root, item.name)?.delete()
+        }
+        return ok
+    }
+
+    fun deleteQuarantineItem(uri: Uri, item: QuarantineItem): Boolean {
+        val root = DocumentFile.fromTreeUri(context, uri) ?: return false
+        val source = DocumentFile.fromSingleUri(context, item.uri) ?: return false
+        val ok = source.delete()
+        if (ok) metadataFile(root, item.name)?.delete()
+        return ok
+    }
+
     fun emptyQuarantine(uri: Uri): Int {
         val root = DocumentFile.fromTreeUri(context, uri) ?: return 0
         val quarantine = root.findFile(".pulizia-quarantine") ?: return 0
@@ -209,6 +290,21 @@ class FolderAnalyzer(private val context: Context) {
         return root.findFile(".pulizia-quarantine")?.listFiles()?.count { it.isFile } ?: 0
     }
 
+    fun deleteExpiredQuarantine(uri: Uri, retentionDays: Int): Int {
+        if (retentionDays < 0) return 0
+        val root = DocumentFile.fromTreeUri(context, uri) ?: return 0
+        val quarantine = root.findFile(".pulizia-quarantine") ?: return 0
+        val cutoff = System.currentTimeMillis() - retentionDays.toLong() * 24 * 60 * 60 * 1000
+        var deleted = 0
+        quarantine.listFiles().filter { it.isFile && it.lastModified() < cutoff }.forEach {
+            if (it.delete()) {
+                metadataFile(root, it.name ?: "")?.delete()
+                deleted++
+            }
+        }
+        return deleted
+    }
+
     private fun quarantineFile(root: DocumentFile, source: DocumentFile): Boolean {
         val quarantine = root.findFile(".pulizia-quarantine")
             ?: root.createDirectory(".pulizia-quarantine")
@@ -217,7 +313,18 @@ class FolderAnalyzer(private val context: Context) {
         val uniqueName = uniqueName(quarantine, name)
         val target = quarantine.createFile(source.type ?: "application/octet-stream", uniqueName)
             ?: return false
-        return copy(source, target) && source.delete()
+        val ok = copy(source, target) && source.delete()
+        if (ok) {
+            val relative = source.uri.lastPathSegment?.substringAfter(':') ?: source.name ?: ""
+            writeMetadata(
+                root,
+                uniqueName,
+                source.name ?: uniqueName,
+                relative,
+                source.length()
+            )
+        }
+        return ok
     }
 
     private fun uniqueName(parent: DocumentFile, name: String): String {
@@ -242,6 +349,42 @@ class FolderAnalyzer(private val context: Context) {
             false
         }
     }
+
+    private fun metadataFile(root: DocumentFile, quarantineName: String): DocumentFile? {
+            val metadata = root.findFile(".pulizia-metadata")
+                ?: root.createDirectory(".pulizia-metadata")
+            return metadata?.findFile("$quarantineName.json")
+        }
+
+    private fun writeMetadata(
+            root: DocumentFile,
+            quarantineName: String,
+            originalName: String,
+            relativePath: String,
+            size: Long
+        ) {
+            val metadata = root.findFile(".pulizia-metadata")
+                ?: root.createDirectory(".pulizia-metadata")
+                ?: return
+            val file = metadata.createFile("application/json", "$quarantineName.json") ?: return
+            val json = JSONObject()
+                .put("originalName", originalName)
+                .put("originalRelativePath", relativePath)
+                .put("size", size)
+                .put("quarantinedAt", System.currentTimeMillis())
+            context.contentResolver.openOutputStream(file.uri)?.use {
+                it.write(json.toString().toByteArray())
+            }
+        }
+
+    private fun readJson(file: DocumentFile): JSONObject? =
+            try {
+                context.contentResolver.openInputStream(file.uri)?.use {
+                    JSONObject(it.bufferedReader().readText())
+                }
+            } catch (_: Exception) {
+                null
+            }
 
     private fun walk(
         current: DocumentFile,

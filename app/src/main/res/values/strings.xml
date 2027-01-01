@@ -83,4 +83,19 @@
     <string name="profile_light_desc">Leggero: file >90 giorni, file ≥50 MB</string>
     <string name="profile_medium_desc">Medio: file >30 giorni, file ≥10 MB</string>
     <string name="profile_aggressive_desc">Aggressivo: file >7 giorni, file ≥1 MB</string>
+    <string name="folders">Cartelle salvate</string>
+    <string name="folders_desc">Gestisci cartelle SAF attive per analisi e pulizia.</string>
+    <string name="add_folder">Aggiungi cartella</string>
+    <string name="remove">Rimuovi</string>
+    <string name="quarantine">Quarantena</string>
+    <string name="quarantine_desc">Elenco, ripristino ed eliminazione elementi quarantena.</string>
+    <string name="refresh">Aggiorna</string>
+    <string name="apply_retention">Applica retention</string>
+    <string name="quarantine_empty">Nessun elemento in quarantena.</string>
+    <string name="restore">Ripristina</string>
+    <string name="retention">Retention quarantena</string>
+    <string name="retention_manual">Manuale</string>
+    <string name="retention_current">Retention corrente: %1$d giorni (-1 manuale)</string>
+    <string name="quarantine_duplicates_first">Quarantena duplicati (mantiene il primo)</string>
+    <string name="quarantine_duplicates_newest">Quarantena duplicati (mantiene il più recente)</string>
 </resources>

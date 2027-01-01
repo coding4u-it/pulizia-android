@@ -50,8 +50,18 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            val enabledUris = remember {
+                mutableStateListOf<Uri>().apply {
+                    val raw = prefs.getString("enabled_uris", "[]") ?: "[]"
+                    val array = JSONArray(raw)
+                    for (i in 0 until array.length()) add(Uri.parse(array.getString(i)))
+                }
+            }
             var profile by remember {
                 mutableStateOf(prefs.getString("profile", "medium") ?: "medium")
+            }
+            var retentionDays by remember {
+                mutableStateOf(prefs.getInt("retention_days", 30))
             }
             var darkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
             var selectedUri by remember {
@@ -59,6 +69,7 @@ class MainActivity : AppCompatActivity() {
             }
             var cleanupResult by remember { mutableStateOf("") }
             var pendingDelete by remember { mutableStateOf<String?>(null) }
+            var quarantineItems by remember { mutableStateOf(emptyList<QuarantineItem>()) }
             var insight by remember { mutableStateOf(FolderInsight()) }
             var insightError by remember { mutableStateOf("") }
             var appStorage by remember { mutableStateOf(0L) }
@@ -84,6 +95,13 @@ class MainActivity : AppCompatActivity() {
                             prefs.edit().putString(
                                 "saved_uris",
                                 JSONArray(savedUris.map(Uri::toString)).toString()
+                            ).apply()
+                        }
+                        if (it.toString() !in enabledUris.map(Uri::toString)) {
+                            enabledUris.add(it)
+                            prefs.edit().putString(
+                                "enabled_uris",
+                                JSONArray(enabledUris.map(Uri::toString)).toString()
                             ).apply()
                         }
                     } catch (e: SecurityException) {
@@ -139,7 +157,9 @@ class MainActivity : AppCompatActivity() {
                                 onSelectFolder = { folderPicker.launch(null) },
                                 onRun = {
                                     val cacheFreed = engine.cleanAppCache()
-                                    val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    val uris = enabledUris.ifEmpty {
+                                        savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    }
                                     var folderFreed = 0L
                                     var failed = 0
                                     var folderError: String? = null
@@ -168,7 +188,9 @@ class MainActivity : AppCompatActivity() {
                                     }
                             },
                             onDeleteDuplicates = {
-                                val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                val uris = enabledUris.ifEmpty {
+                                    savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                }
                                 if (uris.isNotEmpty()) {
                                     val deleted = uris.sumOf(analyzer::deleteDuplicates)
                                     cleanupResult = "Duplicati eliminati: $deleted"
@@ -177,8 +199,30 @@ class MainActivity : AppCompatActivity() {
                                     cleanupResult = context.getString(R.string.no_folder)
                                 }
                             },
+                            onQuarantineDuplicatesFirst = {
+                                val uris = enabledUris.ifEmpty {
+                                    savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                }
+                                var moved = 0
+                                uris.forEach {
+                                    moved += analyzer.quarantineDuplicates(it, false)
+                                }
+                                cleanupResult = context.getString(R.string.quarantined_count, moved)
+                            },
+                            onQuarantineDuplicatesNewest = {
+                                val uris = enabledUris.ifEmpty {
+                                    savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                }
+                                var moved = 0
+                                uris.forEach {
+                                    moved += analyzer.quarantineDuplicates(it, true)
+                                }
+                                cleanupResult = context.getString(R.string.quarantined_count, moved)
+                            },
                             onDeleteEmptyFolders = {
-                                val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                val uris = enabledUris.ifEmpty {
+                                    savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                }
                                 if (uris.isNotEmpty()) {
                                     val deleted = uris.sumOf(analyzer::deleteEmptyFolders)
                                     cleanupResult = "Cartelle vuote eliminate: $deleted"
@@ -194,7 +238,9 @@ class MainActivity : AppCompatActivity() {
                                 pendingDelete = "large"
                             },
                             onQuarantineOld = {
-                                val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                val uris = enabledUris.ifEmpty {
+                                    savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                }
                                 var moved = 0
                                 uris.forEach {
                                     moved += analyzer.quarantineOldFiles(it, profileDays(profile))
@@ -202,7 +248,9 @@ class MainActivity : AppCompatActivity() {
                                 cleanupResult = context.getString(R.string.quarantined_count, moved)
                             },
                             onQuarantineLarge = {
-                                val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                val uris = enabledUris.ifEmpty {
+                                    savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                }
                                 var moved = 0
                                 uris.forEach {
                                     moved += analyzer.quarantineLargeFiles(it, profileMegabytes(profile))
@@ -234,7 +282,9 @@ class MainActivity : AppCompatActivity() {
                                 selectedUri = selectedUri,
                                 onAnalyze = {
                                     appStorage = engine.appStorageSize()
-                                    val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    val uris = enabledUris.ifEmpty {
+                                        savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    }
                                     folderStorage = uris.sumOf(engine::selectedFolderSize)
                                     if (uris.isNotEmpty()) {
                                         try {
@@ -276,6 +326,11 @@ class MainActivity : AppCompatActivity() {
                             SettingsScreen(
                                 darkTheme = darkTheme,
                                 profile = profile,
+                                retentionDays = retentionDays,
+                                onRetentionChange = {
+                                    retentionDays = it
+                                    prefs.edit().putInt("retention_days", it).apply()
+                                },
                                 onProfileChange = {
                                     profile = it
                                     prefs.edit().putString("profile", it).apply()
@@ -296,6 +351,8 @@ class MainActivity : AppCompatActivity() {
                             MoreScreen(
                                 onSettings = { nav.navigate("settings") },
                                 onHelp = { nav.navigate("help") },
+                                onFolders = { nav.navigate("folders") },
+                                onQuarantine = { nav.navigate("quarantine") },
                                 onGitHub = {
                                     context.startActivity(
                                         Intent(
@@ -305,6 +362,68 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 }
                             )
+                                composable("folders") {
+                                    FolderScreen(
+                                        savedUris = savedUris,
+                                        enabledUris = enabledUris,
+                                        onAdd = { folderPicker.launch(null) },
+                                        onToggle = { uri ->
+                                            if (uri in enabledUris) enabledUris.remove(uri)
+                                            else enabledUris.add(uri)
+                                            prefs.edit().putString(
+                                                "enabled_uris",
+                                                JSONArray(enabledUris.map(Uri::toString)).toString()
+                                            ).apply()
+                                        },
+                                        onRemove = { uri ->
+                                            savedUris.remove(uri)
+                                            enabledUris.remove(uri)
+                                            prefs.edit().putString(
+                                                "saved_uris",
+                                                JSONArray(savedUris.map(Uri::toString)).toString()
+                                            ).apply()
+                                            prefs.edit().putString(
+                                                "enabled_uris",
+                                                JSONArray(enabledUris.map(Uri::toString)).toString()
+                                            ).apply()
+                                        }
+                                    )
+                                }
+                        composable("quarantine") {
+                                    QuarantineScreen(
+                                        items = quarantineItems,
+                                        selectedUri = selectedUri,
+                                        onRefresh = {
+                                            selectedUri?.let {
+                                                quarantineItems = analyzer.quarantineItems(it)
+                                            }
+                                        },
+                                        onRestore = { item ->
+                                            selectedUri?.let {
+                                                cleanupResult =
+                                                    if (analyzer.restoreQuarantineItem(it, item)) {
+                                                        context.getString(R.string.restore_ok)
+                                                    } else {
+                                                        context.getString(R.string.restore_error)
+                                                    }
+                                                quarantineItems = analyzer.quarantineItems(it)
+                                            }
+                                        },
+                                        onDelete = { item ->
+                                            selectedUri?.let {
+                                                analyzer.deleteQuarantineItem(it, item)
+                                                quarantineItems = analyzer.quarantineItems(it)
+                                            }
+                                        },
+                                        onApplyRetention = {
+                                            selectedUri?.let {
+                                                val deleted = analyzer.deleteExpiredQuarantine(it, retentionDays)
+                                                cleanupResult = context.getString(R.string.deleted_count, deleted)
+                                                quarantineItems = analyzer.quarantineItems(it)
+                                            }
+                                        }
+                                )
+                            }
                         }
                     }
                     pendingDelete?.let { type ->
@@ -319,7 +438,9 @@ class MainActivity : AppCompatActivity() {
                             },
                             confirmButton = {
                                 TextButton(onClick = {
-                                    val uris = savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    val uris = enabledUris.ifEmpty {
+                                        savedUris.ifEmpty { listOfNotNull(selectedUri) }
+                                    }
                                     if (uris.isNotEmpty()) {
                                         val deleted = if (type == "old") {
                                             uris.sumOf {
@@ -396,6 +517,8 @@ fun CleanupScreen(
     onSelectFolder: () -> Unit,
     onRun: () -> Unit,
     onDeleteDuplicates: () -> Unit,
+    onQuarantineDuplicatesFirst: () -> Unit,
+    onQuarantineDuplicatesNewest: () -> Unit,
     onDeleteEmptyFolders: () -> Unit,
     onDeleteOldFiles: () -> Unit,
     onDeleteLargeFiles: () -> Unit,
@@ -434,6 +557,12 @@ fun CleanupScreen(
         }
         OutlinedButton(onClick = onDeleteDuplicates, Modifier.fillMaxWidth()) {
             Text("Elimina duplicati (mantiene il primo)")
+        }
+        OutlinedButton(onClick = onQuarantineDuplicatesFirst, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.quarantine_duplicates_first))
+        }
+        OutlinedButton(onClick = onQuarantineDuplicatesNewest, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.quarantine_duplicates_newest))
         }
         OutlinedButton(onClick = onDeleteEmptyFolders, Modifier.fillMaxWidth()) {
             Text("Elimina cartelle vuote")
@@ -533,6 +662,8 @@ fun SettingsScreen(
     darkTheme: Boolean,
     profile: String,
     onProfileChange: (String) -> Unit,
+    retentionDays: Int,
+    onRetentionChange: (Int) -> Unit,
     onThemeChange: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit
 ) {
@@ -566,6 +697,15 @@ fun SettingsScreen(
             else context.getString(R.string.profile_medium_desc),
             style = MaterialTheme.typography.bodySmall
         )
+        Text(stringResource(R.string.retention), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(7, 30, 90, -1).forEach { days ->
+                OutlinedButton(onClick = { onRetentionChange(days) }) {
+                    Text(if (days == -1) stringResource(R.string.retention_manual) else "$days")
+                }
+            }
+        }
+        Text(stringResource(R.string.retention_current, retentionDays))
     }
 }
 
@@ -588,6 +728,8 @@ fun HelpScreen() {
 fun MoreScreen(
     onSettings: () -> Unit,
     onHelp: () -> Unit,
+    onFolders: () -> Unit,
+    onQuarantine: () -> Unit,
     onGitHub: () -> Unit
 ) {
     Column(
@@ -597,8 +739,82 @@ fun MoreScreen(
         Text("Altro", style = MaterialTheme.typography.headlineSmall)
         ActionCard(R.string.settings, R.string.theme) { onSettings() }
         ActionCard(R.string.help, R.string.help_title) { onHelp() }
+        ActionCard(R.string.folders, R.string.folders_desc, "📁") { onFolders() }
+        ActionCard(R.string.quarantine, R.string.quarantine_desc, "♻") { onQuarantine() }
         Text(stringResource(R.string.developer), style = MaterialTheme.typography.titleMedium)
         ActionCard(R.string.developer, R.string.github_address, "⌘") { onGitHub() }
+    }
+}
+
+@Composable
+fun FolderScreen(
+        savedUris: List<Uri>,
+        enabledUris: List<Uri>,
+        onAdd: () -> Unit,
+        onToggle: (Uri) -> Unit,
+        onRemove: (Uri) -> Unit
+    ) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(stringResource(R.string.folders), style = MaterialTheme.typography.headlineSmall)
+            Button(onClick = onAdd) { Text(stringResource(R.string.add_folder)) }
+            savedUris.forEach { uri ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(uri.toString())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(
+                                checked = uri in enabledUris,
+                                onCheckedChange = { onToggle(uri) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(onClick = { onRemove(uri) }) {
+                                Text(stringResource(R.string.remove))
+}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+@Composable
+fun QuarantineScreen(
+        items: List<QuarantineItem>,
+        selectedUri: Uri?,
+        onRefresh: () -> Unit,
+        onRestore: (QuarantineItem) -> Unit,
+        onDelete: (QuarantineItem) -> Unit,
+        onApplyRetention: () -> Unit
+    ) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(stringResource(R.string.quarantine), style = MaterialTheme.typography.headlineSmall)
+            Text(if (selectedUri != null) stringResource(R.string.folder_selected) else stringResource(R.string.no_folder))
+            Button(onClick = onRefresh) { Text(stringResource(R.string.refresh)) }
+            OutlinedButton(onClick = onApplyRetention) { Text(stringResource(R.string.apply_retention)) }
+            if (items.isEmpty()) Text(stringResource(R.string.quarantine_empty))
+            items.forEach { item ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(item.originalName, style = MaterialTheme.typography.titleMedium)
+                        Text(item.originalRelativePath)
+                        Text(humanSize(item.size))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onRestore(item) }) {
+                                Text(stringResource(R.string.restore))
+                            }
+                            OutlinedButton(onClick = { onDelete(item) }) {
+                                Text(stringResource(R.string.delete))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
